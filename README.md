@@ -29,16 +29,13 @@ Non-interactive Code Editor version. Edit the CONFIG object at the top and run. 
 
 ## Setup
 
-1. Open [Google Earth Engine Code Editor](https://code.earthengine.google.com/)
-2. Create a new script
-3. Paste the contents of `scripts/app.js`
-4. Click Run
-5. Draw a rectangle on the map
-6. Configure parameters in the left panel
-7. Click "Discover Tiles in ROI" or enter tiles manually
-8. Click "Preview on Map" to verify
-9. Click "Export to Google Drive"
-10. Open the Tasks tab and run each export task
+1. Open [(https://jihadrashid.projects.earthengine.app/view/sendown)]
+2. Draw a rectangle on the map
+3. Configure parameters in the left panel
+4. Click "Discover Tiles in ROI" or enter tiles manually
+5. Click "Preview on Map" to verify
+6. Click "Export to Google Drive"
+7. Open the Tasks tab and run each export task
 
 ## Publishing as a GEE App
 
