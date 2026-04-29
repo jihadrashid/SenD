@@ -1,5 +1,3 @@
-var batch = require('users/fitoprincipe/geetools:batch');
-
 var CONFIG = {
   year: 2023,
   startMonth: 1,
@@ -50,21 +48,20 @@ CONFIG.tiles.forEach(function(tile) {
       .filter(tileFilter)
       .sort('CLOUDY_PIXEL_PERCENTAGE', true);
 
-    // give each picked image a clean unique system:index
     var firstName = tile + '_' + CONFIG.year + '_M' + pad(month) + '_H1';
     var secondName = tile + '_' + CONFIG.year + '_M' + pad(month) + '_H2';
 
     imageList.push(
       ee.Algorithms.If(
         firstHalf.size().gt(0),
-        firstHalf.first().set('system:index', firstName),
+        firstHalf.first().set('export_name', firstName),
         null
       )
     );
     imageList.push(
       ee.Algorithms.If(
         secondHalf.size().gt(0),
-        secondHalf.first().set('system:index', secondName),
+        secondHalf.first().set('export_name', secondName),
         null
       )
     );
@@ -74,33 +71,38 @@ CONFIG.tiles.forEach(function(tile) {
 var monthlyImages = ee.ImageCollection.fromImages(imageList)
   .filter(ee.Filter.notNull(['system:time_start']));
 
-print('Total images to export', monthlyImages.size());
-print('Image collection', monthlyImages);
+print('Total images', monthlyImages.size());
+print('Collection', monthlyImages);
 
-// PREVIEW FIX, show each image separately instead of median
+// preview, show first scene only, not median
 var visParams = {bands: ['B4', 'B3', 'B2'], min: 0, max: 3000};
 Map.centerObject(roi, 8);
+Map.addLayer(ee.Image(monthlyImages.first()), visParams, 'First scene');
 
-// option A, show only the first scene
-Map.addLayer(ee.Image(monthlyImages.first()), visParams, 'First scene preview');
-
-// option B, mosaic instead of median, keeps real pixel values
-Map.addLayer(monthlyImages.mosaic(), visParams, 'Mosaic preview', false);
-
-// option C, add every image as its own toggleable layer
+// pull metadata to client side, then create one Export task per image
+var nameList = monthlyImages.aggregate_array('export_name');
 var idList = monthlyImages.aggregate_array('system:index');
-idList.evaluate(function(ids) {
-  ids.forEach(function(id) {
-    var img = ee.Image(monthlyImages.filter(ee.Filter.eq('system:index', id)).first());
-    Map.addLayer(img, visParams, id, false);
-  });
-});
 
-// EXPORT FIX, give batch a name pattern and clip to roi
-batch.Download.ImageCollection.toDrive(monthlyImages, CONFIG.exportFolder, {
-  scale: CONFIG.exportScale,
-  region: roi,
-  type: 'float',
-  name: '{system_index}',
-  maxPixels: 1e13
+ee.List([nameList, idList]).evaluate(function(arrays) {
+  var names = arrays[0];
+  var ids = arrays[1];
+
+  print('Creating ' + names.length + ' export tasks. Open Tasks tab to run them.');
+
+  for (var i = 0; i < names.length; i++) {
+    var img = ee.Image(monthlyImages.filter(
+      ee.Filter.eq('system:index', ids[i])
+    ).first());
+
+    Export.image.toDrive({
+      image: img,
+      description: names[i],
+      folder: CONFIG.exportFolder,
+      fileNamePrefix: names[i],
+      region: roi,
+      scale: CONFIG.exportScale,
+      maxPixels: 1e13,
+      crs: 'EPSG:4326'
+    });
+  }
 });
