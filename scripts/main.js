@@ -1,17 +1,5 @@
-/**
- * Sentinel-2 Tile Downloader (Code Editor Version)
- * 
- * Non-interactive version for use in GEE Code Editor.
- * Edit the configuration section below and run.
- * 
- * Requires: users/fitoprincipe/geetools:batch
- */
-
 var batch = require('users/fitoprincipe/geetools:batch');
 
-// ═══════════════════════════════════════════════════════════
-// CONFIGURATION (edit these values)
-// ═══════════════════════════════════════════════════════════
 var CONFIG = {
   year: 2023,
   startMonth: 1,
@@ -23,12 +11,7 @@ var CONFIG = {
   bands: ['B2', 'B3', 'B4', 'B8']
 };
 
-// Replace this with your own geometry or asset
 var roi = ee.Geometry.Rectangle([89.5, 23.0, 91.0, 24.0]);
-
-// ═══════════════════════════════════════════════════════════
-// PROCESSING (no edits needed below)
-// ═══════════════════════════════════════════════════════════
 
 function pad(num) {
   return (num < 10) ? '0' + num : '' + num;
@@ -44,13 +27,11 @@ var baseCollection = ee.ImageCollection('COPERNICUS/S2_SR')
   .filter(ee.Filter.lte('CLOUDY_PIXEL_PERCENTAGE', CONFIG.maxCloudPercent))
   .select(CONFIG.bands);
 
-// Build months array
 var months = [];
 for (var m = CONFIG.startMonth; m <= CONFIG.endMonth; m++) {
   months.push(m);
 }
 
-// Build image list per tile and bi-monthly period
 var imageList = [];
 
 CONFIG.tiles.forEach(function(tile) {
@@ -69,11 +50,23 @@ CONFIG.tiles.forEach(function(tile) {
       .filter(tileFilter)
       .sort('CLOUDY_PIXEL_PERCENTAGE', true);
 
+    // give each picked image a clean unique system:index
+    var firstName = tile + '_' + CONFIG.year + '_M' + pad(month) + '_H1';
+    var secondName = tile + '_' + CONFIG.year + '_M' + pad(month) + '_H2';
+
     imageList.push(
-      ee.Algorithms.If(firstHalf.size().gt(0), firstHalf.first(), null)
+      ee.Algorithms.If(
+        firstHalf.size().gt(0),
+        firstHalf.first().set('system:index', firstName),
+        null
+      )
     );
     imageList.push(
-      ee.Algorithms.If(secondHalf.size().gt(0), secondHalf.first(), null)
+      ee.Algorithms.If(
+        secondHalf.size().gt(0),
+        secondHalf.first().set('system:index', secondName),
+        null
+      )
     );
   });
 });
@@ -81,16 +74,33 @@ CONFIG.tiles.forEach(function(tile) {
 var monthlyImages = ee.ImageCollection.fromImages(imageList)
   .filter(ee.Filter.notNull(['system:time_start']));
 
-// Print summary
 print('Total images to export', monthlyImages.size());
 print('Image collection', monthlyImages);
 
-// Preview on map
+// PREVIEW FIX, show each image separately instead of median
 var visParams = {bands: ['B4', 'B3', 'B2'], min: 0, max: 3000};
-Map.addLayer(monthlyImages.median(), visParams, 'Median Preview');
 Map.centerObject(roi, 8);
 
-// Export to Drive
+// option A, show only the first scene
+Map.addLayer(ee.Image(monthlyImages.first()), visParams, 'First scene preview');
+
+// option B, mosaic instead of median, keeps real pixel values
+Map.addLayer(monthlyImages.mosaic(), visParams, 'Mosaic preview', false);
+
+// option C, add every image as its own toggleable layer
+var idList = monthlyImages.aggregate_array('system:index');
+idList.evaluate(function(ids) {
+  ids.forEach(function(id) {
+    var img = ee.Image(monthlyImages.filter(ee.Filter.eq('system:index', id)).first());
+    Map.addLayer(img, visParams, id, false);
+  });
+});
+
+// EXPORT FIX, give batch a name pattern and clip to roi
 batch.Download.ImageCollection.toDrive(monthlyImages, CONFIG.exportFolder, {
-  scale: CONFIG.exportScale
+  scale: CONFIG.exportScale,
+  region: roi,
+  type: 'float',
+  name: '{system_index}',
+  maxPixels: 1e13
 });
